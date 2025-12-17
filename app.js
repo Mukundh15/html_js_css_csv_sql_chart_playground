@@ -97,6 +97,164 @@ document.addEventListener('DOMContentLoaded', function() {
         loadSampleData('sales');
     });
     renderSqlHistory();
+
+    // Firebase Authentication UI Setup
+    if (typeof window.firebaseAuth !== 'undefined') {
+        // Login button
+        document.getElementById('loginBtn').addEventListener('click', async () => {
+            try {
+                await window.signInWithPopup(window.firebaseAuth, window.firebaseProvider);
+            } catch (error) {
+                console.error('Popup failed:', error);
+                if (error.code === 'auth/popup-blocked') {
+                    alert('Popup blocked. Trying redirect login...');
+                    await window.signInWithRedirect(window.firebaseAuth, window.firebaseProvider);
+                } else {
+                    alert('Login failed: ' + (error.message || error.code));
+                }
+            }
+        });
+
+        // Auth state observer — this controls button visibility
+        window.firebaseAuth.onAuthStateChanged((user) => {
+            const loginBtn = document.getElementById('loginBtn');
+            const logoutBtn = document.getElementById('logoutBtn');
+            const saveBtn = document.getElementById('saveBtn');
+            const savedFilesList = document.getElementById('saved-files');
+
+            if (user) {
+                console.log('User logged in:', user.displayName);
+                loginBtn.style.display = 'none';
+                logoutBtn.style.display = 'inline-block';
+                saveBtn.style.display = 'inline-block';
+                loadSavedFiles(user); // Load user's saved spreadsheets
+            } else {
+                console.log('User logged out');
+                loginBtn.style.display = 'inline-block';
+                logoutBtn.style.display = 'none';
+                saveBtn.style.display = 'none';
+                savedFilesList.innerHTML = '<li>No saved spreadsheets (not logged in)</li>';
+            }
+        });
+
+        // Logout button
+        document.getElementById('logoutBtn').addEventListener('click', async () => {
+            try {
+                await window.signOut(window.firebaseAuth);
+                alert('Logged out successfully');
+            } catch (error) {
+                alert('Logout failed: ' + error.message);
+            }
+        });
+
+        // Save button
+        document.getElementById('saveBtn').addEventListener('click', async () => {
+            const user = window.firebaseAuth.currentUser;
+            if (!user) {
+                alert('You must be logged in to save!');
+                return;
+            }
+
+            const name = document.getElementById('sheet-name').value.trim();
+            if (!name) {
+                alert('Please enter a sheet name!');
+                return;
+            }
+
+            const sheetId = name.replace(/\s+/g, '-').toLowerCase();
+
+            try {
+                const serializedData = currentData.map(row => {
+                    const obj = {};
+                    row.forEach((val, i) => obj[i] = val);
+                    return obj;
+                });
+
+                const serializedFormulas = formulas.map(row => {
+                    const obj = {};
+                    row.forEach((f, i) => obj[i] = f || null);
+                    return obj;
+                });
+
+                await window.setDoc(
+                    window.doc(window.firebaseDb, 'users', user.uid, 'spreadsheets', sheetId),
+                    {
+                        name: name,
+                        headers: headers,
+                        data: serializedData,
+                        formulas: serializedFormulas,
+                        savedAt: new Date()
+                    },
+                    { merge: true }
+                );
+
+                alert(`"${name}" saved successfully!`);
+                loadSavedFiles(user);
+            } catch (error) {
+                console.error('Save error:', error);
+                alert('Save failed: ' + error.message);
+            }
+        });
+
+        // Load saved spreadsheets list
+        async function loadSavedFiles(user) {
+            const list = document.getElementById('saved-files');
+            list.innerHTML = '<li>Loading...</li>';
+
+            try {
+                const q = window.query(window.collection(window.firebaseDb, `users/${user.uid}/spreadsheets`));
+                const snapshot = await window.getDocs(q);
+
+                list.innerHTML = '';
+                if (snapshot.empty) {
+                    list.innerHTML = '<li>No saved spreadsheets yet</li>';
+                    return;
+                }
+
+                snapshot.forEach((doc) => {
+                    const data = doc.data();
+                    const li = document.createElement('li');
+                    li.textContent = data.name || 'Untitled';
+                    li.style.cursor = 'pointer';
+                    li.style.padding = '8px';
+                    li.style.borderBottom = '1px solid #eee';
+
+                    li.onclick = async () => {
+                        try {
+                            headers = data.headers || [];
+                            currentData = data.data.map(rowObj => {
+                                const row = [];
+                                for (let i = 0; i < headers.length; i++) {
+                                    row.push(rowObj[i] || '');
+                                }
+                                return row;
+                            });
+                            formulas = (data.formulas || []).map(rowObj => {
+                                const row = [];
+                                for (let i = 0; i < headers.length; i++) {
+                                    row.push(rowObj[i] === null ? undefined : rowObj[i]);
+                                }
+                                return row;
+                            });
+
+                            document.getElementById('sheet-name').value = data.name || '';
+                            renderSpreadsheet();
+                            updateSQLDatabase();
+                            updateChartDropdowns();
+                            alert(`Loaded: ${data.name}`);
+                        } catch (err) {
+                            alert('Load failed: ' + err.message);
+                        }
+                    };
+
+                    list.appendChild(li);
+                });
+            } catch (error) {
+                console.error('Load list error:', error);
+                list.innerHTML = '<li>Error loading saved files</li>';
+            }
+        }
+    }
 });
 
 
