@@ -347,6 +347,7 @@
 .sort-item button, .group-item button { padding: 8px 12px; font-size: 14px; background-color: #f1f1f1; border: 1px solid #ccc; cursor: pointer; border-radius: 4px; }
 #column-order-list { list-style: none; padding: 0; margin-top: 10px; border: 1px solid #ddd; background: white; }
 #column-order-list li { padding: 8px; border-bottom: 1px solid #eee; cursor: grab; }
+
 #column-order-list li:last-child { border-bottom: none; }
 
 @media (max-width: 768px) {
